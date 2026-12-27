@@ -1,0 +1,1 @@
+"""Pluggable local OCR engines."""

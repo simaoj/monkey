@@ -1,0 +1,38 @@
+.DS_Store
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.py[cod]
+htmlcov/
+.coverage
+dist/
+build/
+graphify-out/
+
+# Dependencies
+node_modules/
+
+# Local data
+backend/data/
+backend/public/card-images/
+
+# Debug payloads
+test.txt
+
+# Planning / history docs (local only)
+ARCHITECTURE.md
+CHANGELOG.md
+EXPANDED_FEATURES.md
+EXPANSION_SUMMARY.md
+FRONTEND_SUMMARY.md
+IMAGES_AND_CARDS_REDESIGN.md
+QUICKSTART.md
+QUICK_TEST.md
+RELEASE_v0.2.1.md
+SUMMARY.md
+TESTING.md
+TESTING_IMAGES_AND_CARDS.md
+memory.md

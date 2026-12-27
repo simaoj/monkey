@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "monkey-recognizer"
+version = "0.1.0"
+description = "Local OCR and visual clue extraction for Yu-Gi-Oh! cards"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "flask>=3.1,<4",
+  "imagehash>=4.3,<5",
+  "numpy>=2.0,<3",
+  "opencv-python-headless>=4.10,<5",
+  "pillow>=11,<13",
+  "python-dotenv>=1.0,<2",
+  "pyyaml>=6.0,<7",
+  "requests>=2.32,<3",
+]
+
+[project.optional-dependencies]
+macos = ["ocrmac>=1.0,<2"]
+container = ["rapidocr-onnxruntime>=1.4,<2"]
+tesseract = ["pytesseract>=0.3.13,<1"]
+dev = [
+  "mypy>=1.14,<2",
+  "pytest>=8.3,<10",
+  "ruff>=0.9,<1",
+  "types-pyyaml>=6.0.12",
+  "types-requests>=2.32",
+]
+
+[project.scripts]
+monkey-recognizer = "monkey_recognizer.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/monkey_recognizer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["monkey_recognizer"]
+
+[[tool.mypy.overrides]]
+module = ["ocrmac.*", "rapidocr_onnxruntime.*", "pytesseract.*"]
+ignore_missing_imports = true

@@ -1,0 +1,61 @@
+version: '3.8'
+
+services:
+  recognizer:
+    build:
+      context: ./recognizer
+      dockerfile: Dockerfile
+    ports:
+      - '5001:5001'
+    environment:
+      FLASK_APP: src/monkey_recognizer/app.py
+      FLASK_ENV: development
+      MONKEY_OCR_ENGINES: apple_vision,rapidocr
+    volumes:
+      - ./recognizer:/app
+    command: uv run flask run --host=0.0.0.0 --port=5001
+    networks:
+      - monkey-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - '3000:3000'
+    environment:
+      PORT: 3000
+      NODE_ENV: development
+      RECOGNIZER_URL: http://recognizer:5001
+      YGOPRODECK_API: https://db.ygoprodeck.com/api/v7
+      CORS_ORIGIN: http://localhost:3001
+      DB_PATH: ./data/cards.db
+    volumes:
+      - ./backend:/app
+      - ./backend/data:/app/data
+    depends_on:
+      - recognizer
+    command: npm run dev
+    networks:
+      - monkey-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - '3001:3001'
+    environment:
+      NODE_ENV: development
+      VITE_API_BASE: http://backend:3000
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend
+    command: npm run dev
+    networks:
+      - monkey-network
+
+networks:
+  monkey-network:
+    name: monkey-network

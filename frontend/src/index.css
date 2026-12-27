@@ -1,0 +1,54 @@
+@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply bg-background text-on-background;
+  }
+  
+  body {
+    @apply bg-background text-on-background;
+  }
+}
+
+@layer components {
+  .material-symbols-outlined {
+    @apply inline-block text-current align-middle font-normal text-base leading-none;
+  }
+  
+  .btn-primary {
+    @apply px-gutter-lg py-gutter-md rounded-md bg-primary text-on-primary font-body text-label-lg hover:bg-primary-container hover:text-on-primary-container transition-colors duration-state-change;
+  }
+  
+  .btn-secondary {
+    @apply px-gutter-lg py-gutter-md rounded-md bg-secondary text-on-secondary font-body text-label-lg hover:bg-secondary-container transition-colors duration-state-change;
+  }
+  
+  .card-surface {
+    @apply rounded-md bg-surface border border-outline-variant p-gutter-lg;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.3);
+  border-radius: 4px;
+  transition: background-color 0.2s;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.6);
+}
