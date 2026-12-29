@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import multer from 'multer';
 import cors from 'cors';
+import path from 'node:path';
 import { db } from './db.js';
 import { imageManager } from './imageManager.js';
 import cardsRouter from './routes/cards.js';
@@ -14,11 +15,13 @@ import { requireAuth } from './auth.js';
 import { resolveCollectionAccess } from './collectionAccess.js';
 import sharingRouter from './routes/sharing.js';
 
-dotenv.config();
+dotenv.config({ path: process.env.ENV_FILE || '.env' });
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
 const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3001';
+const FRONTEND_DIST_DIR = process.env.FRONTEND_DIST_DIR;
 
 // Middleware
 app.use(express.json({ limit: '10mb' }));
@@ -56,6 +59,9 @@ app.use('/api/sets', setsRouter);
 
 // Root endpoint
 app.get('/', (req, res) => {
+  if (FRONTEND_DIST_DIR) {
+    return res.sendFile(path.join(FRONTEND_DIST_DIR, 'index.html'));
+  }
   res.json({
     name: 'Monkey Backend',
     version: '0.1.0',
@@ -108,6 +114,15 @@ app.get('/', (req, res) => {
   });
 });
 
+// Native macOS deployment serves the built SPA from the same origin as the API.
+if (FRONTEND_DIST_DIR) {
+  app.use(express.static(FRONTEND_DIST_DIR));
+  app.get('*', (req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(FRONTEND_DIST_DIR, 'index.html'));
+  });
+}
+
 // Error handler
 app.use((err, req, res, next) => {
   console.error('Error:', err);
@@ -159,7 +174,7 @@ async function start() {
     }
     console.log('Image manager initialized');
 
-    app.listen(PORT, () => {
+    app.listen(PORT, HOST, () => {
       console.log(`✓ Monkey backend running on http://localhost:${PORT}`);
       console.log(`  Recognizer: ${process.env.RECOGNIZER_URL || 'http://localhost:5001'}`);
       console.log(`  CORS origin: ${CORS_ORIGIN}`);
