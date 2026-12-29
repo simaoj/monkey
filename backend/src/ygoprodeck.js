@@ -107,6 +107,40 @@ class YGOProDeckService {
     return null;
   }
 
+  async searchByNameMultiple(name, limit = 20) {
+    const term = String(name || '').trim();
+    if (!term) return [];
+    const { results, language } = await fetchCardinfoMultilingual(`fname=${encodeURIComponent(term)}`);
+    if (results.length === 0) return [];
+    const sliced = results.slice(0, limit);
+    const stored = [];
+    for (const raw of sliced) {
+      const card = await this._normalizeCard(raw, language);
+      stored.push(await this._storeCard(card));
+    }
+    return stored;
+  }
+
+  async getArchetypeCards(archetype) {
+    const term = String(archetype || '').trim();
+    if (!term) return [];
+    const { results } = await fetchCardinfoMultilingual(`archetype=${encodeURIComponent(term)}`);
+    if (results.length === 0) return [];
+    return results.map((raw) => ({
+      passcode: String(raw.id),
+      name: raw.name,
+      type: raw.type,
+      archetype: raw.archetype || null,
+      attack: raw.atk ?? null,
+      defense: raw.def ?? null,
+      level: raw.level ?? null,
+      race: raw.race || null,
+      attribute: raw.attribute || null,
+      description: raw.desc || '',
+      image_url: raw.card_images?.[0]?.image_url || null,
+    }));
+  }
+
   async searchFuzzy(name, passcode) {
     if (passcode) {
       const result = await this.searchByPasscode(passcode);

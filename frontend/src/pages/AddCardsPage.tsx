@@ -3,28 +3,35 @@ import { api, Card } from '../api'
 import { CardImage } from '../components/CardImage'
 
 interface AddCardsPageProps {
-  targetType: 'deck' | 'set'
-  targetId: string | number
+  targetType: 'deck' | 'set' | 'collection'
+  targetId?: string | number
   onCancel: () => void
   onSaved: () => void
 }
 
+const TARGET_LABELS: Record<AddCardsPageProps['targetType'], string> = {
+  deck: 'ao deck',
+  set: 'ao set',
+  collection: 'à coleção',
+}
+
 export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCardsPageProps) {
   const [cards, setCards] = useState<Card[]>([])
-  const [filteredCards, setFilteredCards] = useState<Card[]>([])
+  const [onlineCards, setOnlineCards] = useState<Card[]>([])
   const [selectedCards, setSelectedCards] = useState<Record<number, number>>({})
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
+  const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [deckSection, setDeckSection] = useState<'main' | 'extra' | 'side'>('main')
+  const [source, setSource] = useState<'collection' | 'catalog'>('collection')
 
   useEffect(() => {
     const loadCollection = async () => {
       try {
         const collectionCards = await api.getCollection()
         setCards(collectionCards)
-        setFilteredCards(collectionCards)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Falha ao carregar coleção.')
       } finally {
@@ -35,19 +42,33 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
   }, [])
 
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setFilteredCards(cards)
+    if (source !== 'catalog') return
+    const query = searchQuery.trim()
+    if (query.length < 2) {
+      setOnlineCards([])
       return
     }
-    const query = searchQuery.toLowerCase()
-    const filtered = cards.filter(
-      (card) =>
-        card.name.toLowerCase().includes(query) ||
-        card.type?.toLowerCase().includes(query) ||
-        card.race?.toLowerCase().includes(query)
-    )
-    setFilteredCards(filtered)
-  }, [searchQuery, cards])
+    setSearching(true)
+    setError(null)
+    const timer = setTimeout(() => {
+      api.searchCardsOnline(query)
+        .then((results) => setOnlineCards(results))
+        .catch((err) => setError(err instanceof Error ? err.message : 'Busca no catálogo falhou.'))
+        .finally(() => setSearching(false))
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [searchQuery, source])
+
+  const filteredCards = source === 'catalog'
+    ? onlineCards
+    : (searchQuery.trim()
+        ? cards.filter((card) => {
+            const q = searchQuery.toLowerCase()
+            return card.name.toLowerCase().includes(q) ||
+              card.type?.toLowerCase().includes(q) ||
+              card.race?.toLowerCase().includes(q)
+          })
+        : cards)
 
   const handleAddCards = async () => {
     if (Object.keys(selectedCards).length === 0) {
@@ -62,8 +83,10 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
         const cardId = Number(cardIdStr)
         if (targetType === 'deck') {
           await api.addCardToDeck(Number(targetId), cardId, quantity, deckSection)
-        } else {
+        } else if (targetType === 'set') {
           await api.addCardToSet(String(targetId), cardId, quantity)
+        } else {
+          await api.addCardToCollection(cardId, quantity)
         }
       }
       onSaved()
@@ -100,7 +123,7 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
       <header className="sticky top-0 z-20 bg-surface border-b border-outline-variant px-gutter-lg lg:px-gutter-xl py-gutter-md lg:py-gutter-lg flex items-center justify-between gap-gutter-sm">
         <div className="min-w-0">
           <h1 className="font-headline text-title-lg lg:text-headline-lg text-on-surface">
-            Adicionar cartas {targetType === 'deck' ? 'ao deck' : 'ao set'}
+            Adicionar cartas {TARGET_LABELS[targetType]}
           </h1>
           <p className="text-label-sm text-on-surface-variant">
             Selecione cartas da sua coleção e defina quantidade.
@@ -113,8 +136,6 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
       <main className="flex-1 p-gutter-lg lg:p-gutter-xl max-w-7xl w-full flex flex-col gap-gutter-lg">
         {loading ? (
           <div className="text-center py-gutter-xl text-on-surface-variant">Carregando coleção...</div>
-        ) : cards.length === 0 ? (
-          <div className="text-center py-gutter-xl text-on-surface-variant">Nenhuma carta na coleção.</div>
         ) : (
           <>
             {targetType === 'deck' && (
@@ -141,12 +162,38 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
               </div>
             )}
 
-            <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-gutter-lg">
+            <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-gutter-lg flex flex-col gap-gutter-md">
+              <div className="flex items-center rounded-md border border-outline-variant bg-surface-container-low p-gutter-xs self-start" role="group" aria-label="Fonte da busca">
+                <button
+                  type="button"
+                  aria-pressed={source === 'collection'}
+                  onClick={() => { setSource('collection'); setSelectedCards({}); setSearchQuery('') }}
+                  className={`h-9 px-gutter-md rounded-sm inline-flex items-center gap-gutter-xs text-label-md ${
+                    source === 'collection' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-lg">inventory_2</span>
+                  Coleção
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={source === 'catalog'}
+                  onClick={() => { setSource('catalog'); setSelectedCards({}); setSearchQuery('') }}
+                  className={`h-9 px-gutter-md rounded-sm inline-flex items-center gap-gutter-xs text-label-md ${
+                    source === 'catalog' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-lg">public</span>
+                  Catálogo
+                </button>
+              </div>
               <label className="flex flex-col gap-gutter-sm">
-                <span className="text-label-lg text-on-surface">Buscar cartas</span>
+                <span className="text-label-lg text-on-surface">
+                  {source === 'collection' ? 'Buscar na coleção' : 'Buscar no catálogo online'}
+                </span>
                 <input
                   type="text"
-                  placeholder="Por nome, tipo ou raça..."
+                  placeholder={source === 'collection' ? 'Por nome, tipo ou raça...' : 'Digite ao menos 2 letras do nome...'}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="rounded-md border border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm text-on-surface focus:border-primary focus:ring-primary"
@@ -155,9 +202,24 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
             </div>
 
             <div className="text-label-sm text-on-surface-variant">
-              Exibindo {filteredCards.length} de {cards.length} cartas
+              {source === 'collection'
+                ? `Exibindo ${filteredCards.length} de ${cards.length} cartas da coleção`
+                : searching
+                  ? 'Buscando no catálogo...'
+                  : searchQuery.trim().length < 2
+                    ? 'Digite para buscar no catálogo online.'
+                    : `${filteredCards.length} resultado(s) no catálogo`}
             </div>
 
+            {source === 'collection' && cards.length === 0 ? (
+              <div className="text-center py-gutter-xl text-on-surface-variant">
+                Nenhuma carta na coleção. Troque para "Catálogo" para adicionar cartas sem escanear.
+              </div>
+            ) : source === 'catalog' && filteredCards.length === 0 ? (
+              <div className="text-center py-gutter-xl text-on-surface-variant">
+                {searchQuery.trim().length < 2 ? 'Pesquise por nome para ver resultados.' : 'Nenhuma carta encontrada no catálogo.'}
+              </div>
+            ) : (
             <div className="rounded-md border border-outline-variant bg-surface-container-lowest overflow-x-auto">
               <table className="w-full min-w-[800px] border-collapse text-left">
                 <thead className="bg-surface-container-low">
@@ -259,6 +321,7 @@ export function AddCardsPage({ targetType, targetId, onCancel, onSaved }: AddCar
                 </tbody>
               </table>
             </div>
+            )}
 
             <div className="sticky bottom-0 bg-surface border-t border-outline-variant p-gutter-lg flex flex-col-reverse sm:flex-row sm:justify-between gap-gutter-sm">
               <button

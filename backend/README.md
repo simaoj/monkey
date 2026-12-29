@@ -7,6 +7,7 @@ Yu-Gi-Oh! deck manager backend with YGOPRODeck integration and OCR-based card re
 - **Card Recognition**: Upload images of physical Yu-Gi-Oh cards and automatically identify them
 - **YGOPRODeck Integration**: Resolve card identities against the official YGOPRODeck database
 - **Deck Management**: Create, manage, and organize deck lists
+- **AI Recommendations**: Analyze a deck and recommend archetype cards using OpenRouter
 - **Search**: Find cards by name, passcode, or fuzzy matching
 - **Health Monitoring**: Check service status and connectivity
 
@@ -33,6 +34,17 @@ PORT=3000
 RECOGNIZER_URL=http://localhost:5001
 CORS_ORIGIN=http://localhost:3001
 DB_PATH=./data/cards.db
+CARD_LANGUAGE=pt
+
+# Required for signup/signin sessions
+AUTH_SECRET=replace_with_a_random_secret_of_at_least_32_characters
+# Set to false to disable new accounts without blocking existing users
+SIGNUP_ENABLED=true
+
+# Required for AI deck recommendations
+OPENROUTER_API_KEY=your_openrouter_key
+OPENROUTER_MODEL=openrouter/auto
+OPENROUTER_REFERER=http://localhost:3001
 ```
 
 ### Running Locally
@@ -47,7 +59,77 @@ npm start
 
 The backend will be available at `http://localhost:3000`.
 
+On the first signup after upgrading, existing decks, sets and collection
+entries without an owner are assigned to that first user.
+To stop new registrations, set `SIGNUP_ENABLED=false` in the backend `.env`
+and restart the backend. Existing users can still sign in; the signup tab
+is hidden and the signup endpoint responds with HTTP 403.
+
 ## API Endpoints
+
+### Authentication
+
+```bash
+# Create an account and start an HTTP-only cookie session
+POST /api/auth/signup
+{
+  "name": "Player",
+  "email": "player@example.com",
+  "password": "at-least-8-characters"
+}
+
+# Sign in
+POST /api/auth/signin
+{
+  "email": "player@example.com",
+  "password": "at-least-8-characters"
+}
+
+# Current user
+GET /api/auth/me
+
+# End the session
+POST /api/auth/signout
+```
+
+All `/api/cards`, `/api/decks`, `/api/sets` and `/api/collection` endpoints
+require the HTTP-only session cookie.
+
+### Shared collections
+
+Your existing collection (cards, decks and sets) can be shared with another
+registered user. The owner generates a single-use invitation link in
+**Compartilhar coleção**. The link expires after 7 days. After signing in and
+accepting it, the invited user can select the owner's collection and edit its
+contents. Their own collection remains separate. Only the owner can invite
+and remove members. Removing a member immediately revokes access.
+
+The frontend sends `X-Collection-Owner: <owner user ID>` when a shared
+collection is selected. The backend verifies membership on every request;
+omitting the header accesses the authenticated user's own collection.
+The owner can rename their collection in **Compartilhar coleção** without
+changing their account name; invited members see the updated collection name.
+In **Meu perfil**, each person can separately choose a display name used in
+the sidebar and as a member/owner of shared collections. Existing names
+beginning with "Endereço pessoal de" are displayed without that prefix unless
+the person sets a preferred display name.
+
+```bash
+GET    /api/sharing/collections
+PATCH  /api/sharing/collections/mine  # { "name": "New collection name" }
+GET    /api/sharing/members
+DELETE /api/sharing/members/:id
+POST   /api/sharing/invites
+GET    /api/sharing/invites/:token
+POST   /api/sharing/invites/:token/accept
+```
+
+```bash
+PATCH /api/auth/me  # { "displayName": "José" }; empty string restores the default
+```
+
+An invited person needs an existing account. If `SIGNUP_ENABLED=false`, an
+administrator must allow account creation before a new person can accept.
 
 ### Health Check
 
@@ -157,6 +239,14 @@ Content-Type: application/json
 
 # Remove card from deck
 DELETE /api/decks/:id/cards/:cardId
+
+# Analyze a deck and recommend cards from its dominant archetype
+POST /api/decks/:id/recommendations
+
+# Optional: override automatic archetype detection
+{
+  "archetype": "Blue-Eyes"
+}
 ```
 
 ## Docker

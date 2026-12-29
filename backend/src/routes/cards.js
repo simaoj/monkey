@@ -49,14 +49,16 @@ router.post('/recognize', async (req, res, next) => {
 // GET /cards/search - search for a card
 router.get('/search', async (req, res, next) => {
   try {
-    const { q, type } = req.query;
+    const { q, type, source } = req.query;
 
     if (!q) {
       return res.status(400).json({ error: 'Missing query parameter "q"' });
     }
 
     let results;
-    if (type === 'passcode') {
+    if (source === 'online') {
+      results = await ygoprodeck.searchByNameMultiple(q, 20);
+    } else if (type === 'passcode') {
       const card = await ygoprodeck.searchByPasscode(q);
       results = card ? [card] : [];
     } else if (type === 'name') {
@@ -101,9 +103,9 @@ router.get('/:id', async (req, res, next) => {
       SELECT d.id, d.name, dc.quantity
       FROM deck_cards dc
       JOIN decks d ON d.id = dc.deck_id
-      WHERE dc.card_id = ?
+      WHERE dc.card_id = ? AND d.user_id = ?
       ORDER BY d.name
-    `, [req.params.id]);
+    `, [req.params.id, req.collectionOwnerId]);
 
     res.json({
       success: true,

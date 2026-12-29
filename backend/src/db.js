@@ -28,6 +28,32 @@ class CardDatabase {
   async _createTables() {
     await Promise.all([
       this.run(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          password_hash TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `),
+      this.run(`
+        CREATE TABLE IF NOT EXISTS collection_shares (
+          owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          member_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (owner_user_id, member_user_id),
+          CHECK (owner_user_id <> member_user_id)
+        )
+      `),
+      this.run(`
+        CREATE TABLE IF NOT EXISTS collection_invites (
+          token_hash TEXT PRIMARY KEY,
+          owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at INTEGER NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `),
+      this.run(`
         CREATE TABLE IF NOT EXISTS cards (
           id INTEGER PRIMARY KEY,
           name TEXT NOT NULL UNIQUE,
@@ -80,31 +106,39 @@ class CardDatabase {
       `),
       this.run(`
         CREATE TABLE IF NOT EXISTS collection_printings (
-          printing_id INTEGER PRIMARY KEY,
+          id INTEGER PRIMARY KEY,
+          printing_id INTEGER NOT NULL,
+          user_id INTEGER,
           quantity INTEGER NOT NULL DEFAULT 1,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          FOREIGN KEY (printing_id) REFERENCES card_printings(id) ON DELETE CASCADE
+          FOREIGN KEY (printing_id) REFERENCES card_printings(id) ON DELETE CASCADE,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+          UNIQUE(user_id, printing_id)
         )
       `),
       this.run(`
         CREATE TABLE IF NOT EXISTS decks (
           id INTEGER PRIMARY KEY,
+          user_id INTEGER,
           name TEXT NOT NULL,
           description TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
       `),
       this.run(`
         CREATE TABLE IF NOT EXISTS sets (
           id INTEGER PRIMARY KEY,
+          user_id INTEGER,
           code TEXT NOT NULL UNIQUE,
           name TEXT NOT NULL,
           description TEXT,
           target_count INTEGER NOT NULL DEFAULT 0,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )
       `),
       this.run(`
@@ -132,6 +166,57 @@ class CardDatabase {
       `),
     ]);
 
+    const userColumns = await this.all('PRAGMA table_info(users)');
+    if (!userColumns.some((col) => col.name === 'display_name')) {
+      await this.run('ALTER TABLE users ADD COLUMN display_name TEXT');
+    }
+    if (!userColumns.some((col) => col.name === 'collection_name')) {
+      await this.run('ALTER TABLE users ADD COLUMN collection_name TEXT');
+    }
+
+    const deckColumns = await this.all('PRAGMA table_info(decks)');
+    if (!deckColumns.some((col) => col.name === 'user_id')) {
+      await this.run('ALTER TABLE decks ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+    }
+    if (!deckColumns.some((col) => col.name === 'featured_card_id')) {
+      await this.run('ALTER TABLE decks ADD COLUMN featured_card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL');
+    }
+
+    const setColumns = await this.all('PRAGMA table_info(sets)');
+    if (!setColumns.some((col) => col.name === 'user_id')) {
+      await this.run('ALTER TABLE sets ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+    }
+
+    const collectionColumns = await this.all('PRAGMA table_info(collection_printings)');
+    if (!collectionColumns.some((col) => col.name === 'user_id')) {
+      await this.run('PRAGMA foreign_keys = OFF');
+      await this.run('ALTER TABLE collection_printings RENAME TO collection_printings_legacy');
+      await this.run(`
+        CREATE TABLE collection_printings (
+          id INTEGER PRIMARY KEY,
+          printing_id INTEGER NOT NULL,
+          user_id INTEGER,
+          quantity INTEGER NOT NULL DEFAULT 1,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (printing_id) REFERENCES card_printings(id) ON DELETE CASCADE,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+          UNIQUE(user_id, printing_id)
+        )
+      `);
+      await this.run(`
+        INSERT INTO collection_printings (printing_id, quantity, created_at, updated_at)
+        SELECT printing_id, quantity, created_at, updated_at
+        FROM collection_printings_legacy
+      `);
+      await this.run('DROP TABLE collection_printings_legacy');
+      await this.run('PRAGMA foreign_keys = ON');
+    }
+
+    await this.run('CREATE INDEX IF NOT EXISTS idx_decks_user_id ON decks(user_id)');
+    await this.run('CREATE INDEX IF NOT EXISTS idx_sets_user_id ON sets(user_id)');
+    await this.run('CREATE INDEX IF NOT EXISTS idx_collection_printings_user_id ON collection_printings(user_id)');
+
     await this.run(`
       INSERT OR IGNORE INTO card_printings (card_id, set_code, rarity)
       SELECT c.id, COALESCE(c.set_code, 'UNKNOWN'), ''
@@ -139,7 +224,7 @@ class CardDatabase {
       JOIN cards c ON c.id = cc.card_id
     `);
     await this.run(`
-      INSERT OR IGNORE INTO collection_printings (printing_id, quantity, created_at, updated_at)
+      INSERT INTO collection_printings (printing_id, quantity, created_at, updated_at)
       SELECT cp.id, cc.quantity, cc.created_at, cc.updated_at
       FROM collection_cards cc
       JOIN cards c ON c.id = cc.card_id
@@ -147,6 +232,9 @@ class CardDatabase {
         ON cp.card_id = c.id
        AND cp.set_code = COALESCE(c.set_code, 'UNKNOWN')
        AND cp.rarity = ''
+      WHERE NOT EXISTS (
+        SELECT 1 FROM collection_printings col WHERE col.printing_id = cp.id
+      )
     `);
   }
 
@@ -226,47 +314,51 @@ class CardDatabase {
     return this.findCardByPasscode(passcode);
   }
 
-  async createDeck(name, description = '') {
+  async createDeck(userId, name, description = '') {
     const result = await this.run(
-      'INSERT INTO decks (name, description) VALUES (?, ?)',
-      [name, description]
+      'INSERT INTO decks (user_id, name, description) VALUES (?, ?, ?)',
+      [userId, name, description]
     );
-    return this.getDeck(result.id);
+    return this.getDeck(userId, result.id);
   }
 
-  async updateDeck(deckId, name, description = '') {
+  async updateDeck(userId, deckId, { name, description, featuredCardId } = {}) {
+    const updates = [];
+    const values = [];
+    if (name !== undefined) { updates.push('name = ?'); values.push(name); }
+    if (description !== undefined) { updates.push('description = ?'); values.push(description); }
+    if (featuredCardId !== undefined) { updates.push('featured_card_id = ?'); values.push(featuredCardId); }
+    if (updates.length === 0) return this.getDeck(userId, deckId);
+    updates.push('updated_at = CURRENT_TIMESTAMP');
+    values.push(deckId, userId);
+    const result = await this.run(`UPDATE decks SET ${updates.join(', ')} WHERE id = ? AND user_id = ?`, values);
+    return result.changes ? this.getDeck(userId, deckId) : null;
+  }
+
+  async createSet(userId, code, name, description = '', targetCount = 0) {
     const result = await this.run(`
-      UPDATE decks
-      SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `, [name, description, deckId]);
-    return result.changes ? this.getDeck(deckId) : null;
+      INSERT INTO sets (user_id, code, name, description, target_count)
+      VALUES (?, ?, ?, ?, ?)
+    `, [userId, code, name, description, targetCount]);
+    return this.get('SELECT * FROM sets WHERE id = ? AND user_id = ?', [result.id, userId]);
   }
 
-  async createSet(code, name, description = '', targetCount = 0) {
-    const result = await this.run(`
-      INSERT INTO sets (code, name, description, target_count)
-      VALUES (?, ?, ?, ?)
-    `, [code, name, description, targetCount]);
-    return this.get('SELECT * FROM sets WHERE id = ?', [result.id]);
-  }
-
-  async updateSet(currentCode, { code, name, description = '', targetCount = 0 }) {
-    const existing = await this.get('SELECT * FROM sets WHERE code = ?', [currentCode]);
+  async updateSet(userId, currentCode, { code, name, description = '', targetCount = 0 }) {
+    const existing = await this.get('SELECT * FROM sets WHERE code = ? AND user_id = ?', [currentCode, userId]);
     if (!existing) return null;
 
     await this.run(`
       UPDATE sets
       SET code = ?, name = ?, description = ?, target_count = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE code = ?
-    `, [code, name, description, targetCount, currentCode]);
+      WHERE code = ? AND user_id = ?
+    `, [code, name, description, targetCount, currentCode, userId]);
 
     if (code !== currentCode) {
       await this.run('UPDATE cards SET set_code = ? WHERE set_code = ?', [code, currentCode]);
       await this.run('UPDATE card_sets SET set_code = ? WHERE set_code = ?', [code, currentCode]);
     }
 
-    return this.get('SELECT * FROM sets WHERE code = ?', [code]);
+    return this.get('SELECT * FROM sets WHERE code = ? AND user_id = ?', [code, userId]);
   }
 
   async upsertCardPrinting(cardId, { set_code, set_name = null, rarity = '' }) {
@@ -286,42 +378,43 @@ class CardDatabase {
   async getCardPrintings(cardId) {
     return this.all(`
       SELECT cp.id, cp.set_code, cp.set_name, cp.rarity,
-             COALESCE(col.quantity, 0) AS quantity
+             0 AS quantity
       FROM card_printings cp
-      LEFT JOIN collection_printings col ON col.printing_id = cp.id
       WHERE cp.card_id = ?
       ORDER BY cp.set_code, cp.rarity
     `, [cardId]);
   }
 
-  async addCardToCollection(cardId, setCode, rarity = '', quantity = 1) {
+  async addCardToCollection(userId, cardId, setCode, rarity = '', quantity = 1) {
     const printing = await this.upsertCardPrinting(cardId, {
       set_code: setCode,
       rarity,
     });
 
     await this.run(`
-      INSERT INTO collection_printings (printing_id, quantity)
-      VALUES (?, ?)
-      ON CONFLICT(printing_id) DO UPDATE SET
+      INSERT INTO collection_printings (user_id, printing_id, quantity)
+      VALUES (?, ?, ?)
+      ON CONFLICT(user_id, printing_id) DO UPDATE SET
         quantity = collection_printings.quantity + excluded.quantity,
         updated_at = CURRENT_TIMESTAMP
-    `, [printing.id, quantity]);
+    `, [userId, printing.id, quantity]);
 
     return this.get(`
       SELECT cp.id AS printing_id, cp.card_id, cp.set_code, cp.set_name, cp.rarity,
              col.quantity, col.created_at AS collected_at, col.updated_at AS collection_updated_at
       FROM collection_printings col
       JOIN card_printings cp ON cp.id = col.printing_id
-      WHERE cp.id = ?
-    `, [printing.id]);
+      WHERE cp.id = ? AND col.user_id = ?
+    `, [printing.id, userId]);
   }
 
-  async getDeck(deckId) {
-    const deck = await this.get(
-      'SELECT * FROM decks WHERE id = ?',
-      [deckId]
-    );
+  async getDeck(userId, deckId) {
+    const deck = await this.get(`
+      SELECT d.*, fc.image_url AS featured_card_image_url, fc.name AS featured_card_name
+      FROM decks d
+      LEFT JOIN cards fc ON fc.id = d.featured_card_id
+      WHERE d.id = ? AND d.user_id = ?
+    `, [deckId, userId]);
     if (!deck) return null;
 
     const cards = await this.all(`
@@ -335,7 +428,9 @@ class CardDatabase {
     return { ...deck, cards };
   }
 
-  async addCardToDeck(deckId, cardId, quantity = 1, section = 'main') {
+  async addCardToDeck(userId, deckId, cardId, quantity = 1, section = 'main') {
+    const ownedDeck = await this.get('SELECT id FROM decks WHERE id = ? AND user_id = ?', [deckId, userId]);
+    if (!ownedDeck) return null;
     const positionMap = {
       'main': { min: 0, max: 39 },
       'extra': { min: 40, max: 54 },
@@ -358,44 +453,62 @@ class CardDatabase {
         quantity = quantity + excluded.quantity
     `, [deckId, cardId, quantity, position]);
 
-    return this.getDeck(deckId);
+    return this.getDeck(userId, deckId);
   }
 
-  async removeCardFromDeck(deckId, cardId) {
+  async removeCardFromDeck(userId, deckId, cardId) {
+    const ownedDeck = await this.get('SELECT id FROM decks WHERE id = ? AND user_id = ?', [deckId, userId]);
+    if (!ownedDeck) return null;
     await this.run(
       'DELETE FROM deck_cards WHERE deck_id = ? AND card_id = ?',
       [deckId, cardId]
     );
-    return this.getDeck(deckId);
+    await this.run(
+      'UPDATE decks SET featured_card_id = NULL WHERE id = ? AND featured_card_id = ?',
+      [deckId, cardId]
+    );
+    return this.getDeck(userId, deckId);
   }
 
-  async addCardToSet(setCode, cardId, quantity = 1) {
+  async addCardToSet(userId, setCode, cardId, quantity = 1) {
+    const ownedSet = await this.get('SELECT code FROM sets WHERE code = ? AND user_id = ?', [setCode, userId]);
+    if (!ownedSet) return null;
     await this.run(`
       INSERT INTO set_cards (set_code, card_id, quantity)
       VALUES (?, ?, ?)
       ON CONFLICT(set_code, card_id) DO UPDATE SET
         quantity = quantity + excluded.quantity
     `, [setCode, cardId, quantity]);
-    return this.getSet(setCode);
+    return this.getSet(userId, setCode);
   }
 
-  async removeCardFromSet(setCode, cardId) {
+  async removeCardFromSet(userId, setCode, cardId) {
+    const ownedSet = await this.get('SELECT code FROM sets WHERE code = ? AND user_id = ?', [setCode, userId]);
+    if (!ownedSet) return null;
     await this.run(
       'DELETE FROM set_cards WHERE set_code = ? AND card_id = ?',
       [setCode, cardId]
     );
-    return this.getSet(setCode);
+    return this.getSet(userId, setCode);
   }
 
-  async listDecks() {
-    const decks = await this.all('SELECT * FROM decks ORDER BY created_at DESC');
+  async listDecks(userId) {
+    const decks = await this.all(`
+      SELECT d.*, fc.image_url AS featured_card_image_url, fc.name AS featured_card_name
+      FROM decks d
+      LEFT JOIN cards fc ON fc.id = d.featured_card_id
+      WHERE d.user_id = ?
+      ORDER BY d.created_at DESC
+    `, [userId]);
     if (decks.length === 0) return [];
     const rows = await this.all(`
       SELECT dc.deck_id, c.*, dc.quantity, dc.position
       FROM deck_cards dc
       JOIN cards c ON dc.card_id = c.id
+      JOIN decks d ON d.id = dc.deck_id
+      WHERE d.user_id = ?
       ORDER BY dc.position, c.name
-    `);
+    `, [userId]);
     const cardsByDeck = new Map();
     for (const row of rows) {
       const { deck_id, ...card } = row;
@@ -405,8 +518,9 @@ class CardDatabase {
     return decks.map((deck) => ({ ...deck, cards: cardsByDeck.get(deck.id) || [] }));
   }
 
-  async getSet(code) {
-    const set = await this.get('SELECT * FROM sets WHERE code = ?', [code]);
+  async getSet(userId, code) {
+    const set = await this.get('SELECT * FROM sets WHERE code = ? AND user_id = ?', [code, userId]);
+    if (!set) return { set: null, cards: [] };
     const cards = await this.all(`
       SELECT c.*, sc.quantity FROM set_cards sc
       JOIN cards c ON c.id = sc.card_id

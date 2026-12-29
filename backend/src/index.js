@@ -9,6 +9,10 @@ import decksRouter from './routes/decks.js';
 import collectionRouter from './routes/collection.js';
 import setsRouter from './routes/sets.js';
 import healthRouter from './routes/health.js';
+import authRouter from './routes/auth.js';
+import { requireAuth } from './auth.js';
+import { resolveCollectionAccess } from './collectionAccess.js';
+import sharingRouter from './routes/sharing.js';
 
 dotenv.config();
 
@@ -41,6 +45,10 @@ app.use(cors({
 
 // Routes
 app.use('/health', healthRouter);
+app.use('/api/auth', authRouter);
+app.use('/api', requireAuth);
+app.use('/api/sharing', sharingRouter);
+app.use('/api', resolveCollectionAccess);
 app.use('/api/cards', upload.single('image'), cardsRouter);
 app.use('/api/decks', decksRouter);
 app.use('/api/collection', collectionRouter);
@@ -54,6 +62,19 @@ app.get('/', (req, res) => {
     description: 'Yu-Gi-Oh deck manager with YGOPRODeck integration',
     endpoints: {
       health: '/health',
+      auth: {
+        signup: 'POST /api/auth/signup',
+        signin: 'POST /api/auth/signin',
+        signout: 'POST /api/auth/signout',
+        me: 'GET /api/auth/me',
+        displayName: 'PATCH /api/auth/me',
+      },
+      sharing: {
+        collections: 'GET /api/sharing/collections',
+        invite: 'POST /api/sharing/invites',
+        accept: 'POST /api/sharing/invites/:token/accept',
+        members: 'GET /api/sharing/members',
+      },
       cards: {
         recognize: 'POST /api/cards/recognize (multipart)',
         search: 'GET /api/cards/search?q=...&type=[name|passcode]',
@@ -65,6 +86,7 @@ app.get('/', (req, res) => {
         get: 'GET /api/decks/:id',
         update: 'PATCH /api/decks/:id',
         delete: 'DELETE /api/decks/:id',
+        recommendations: 'POST /api/decks/:id/recommendations',
         addCard: 'POST /api/decks/:id/cards',
         removeCard: 'DELETE /api/decks/:id/cards/:cardId',
       },

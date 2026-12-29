@@ -1,0 +1,55 @@
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - backend
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DB_PATH: /app/data/cards.db
+      RECOGNIZER_URL: http://recognizer:5001
+      CORS_ORIGIN: https://monkey.simao.dev
+    volumes:
+      - monkey-data:/app/data
+      - monkey-images:/app/public/card-images
+    depends_on:
+      - recognizer
+
+  recognizer:
+    build:
+      context: ./recognizer
+      dockerfile: Dockerfile.production
+    restart: unless-stopped
+    environment:
+      MONKEY_OCR_ENGINES: rapidocr
+      MONKEY_REGIONS_PATH: /app/regions.yaml
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    user: "0:0"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      - frontend
+    volumes:
+      - ./secrets/tunnel-token:/run/secrets/tunnel-token:ro
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel-token
+
+volumes:
+  monkey-data:
+  monkey-images:

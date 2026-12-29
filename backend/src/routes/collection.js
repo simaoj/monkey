@@ -3,7 +3,7 @@ import { db } from '../db.js';
 
 const router = express.Router();
 
-async function getGroupedCollection() {
+async function getGroupedCollection(userId) {
   const printingRows = await db.all(`
     SELECT c.*, cp.id AS printing_id, cp.set_code AS edition_set_code,
            cp.set_name, cp.rarity, col.quantity,
@@ -11,22 +11,25 @@ async function getGroupedCollection() {
     FROM collection_printings col
     JOIN card_printings cp ON cp.id = col.printing_id
     JOIN cards c ON c.id = cp.card_id
+    WHERE col.user_id = ?
     ORDER BY c.name, cp.set_code, cp.rarity
-  `);
+  `, [userId]);
   const deckRows = await db.all(`
     SELECT c.*, dc.deck_id, d.name AS deck_name, dc.quantity
     FROM deck_cards dc
     JOIN cards c ON c.id = dc.card_id
     JOIN decks d ON d.id = dc.deck_id
+    WHERE d.user_id = ?
     ORDER BY c.name
-  `);
+  `, [userId]);
   const setRows = await db.all(`
     SELECT c.*, sc.set_code AS source_set_code, s.name AS source_set_name, sc.quantity
     FROM set_cards sc
     JOIN cards c ON c.id = sc.card_id
-    LEFT JOIN sets s ON s.code = sc.set_code
+    JOIN sets s ON s.code = sc.set_code
+    WHERE s.user_id = ?
     ORDER BY c.name
-  `);
+  `, [userId]);
 
   const grouped = new Map();
   const ensure = (row) => {
@@ -84,7 +87,7 @@ async function getGroupedCollection() {
 
 router.get('/', async (req, res, next) => {
   try {
-    const cards = await getGroupedCollection();
+    const cards = await getGroupedCollection(req.collectionOwnerId);
     res.json({ success: true, count: cards.length, cards });
   } catch (error) {
     next(error);
@@ -93,7 +96,7 @@ router.get('/', async (req, res, next) => {
 
 router.get('/stats', async (req, res, next) => {
   try {
-    const cards = await getGroupedCollection();
+    const cards = await getGroupedCollection(req.collectionOwnerId);
     const total = cards.reduce((sum, card) => sum + card.total_quantity, 0);
     const typeMap = new Map();
     const attrMap = new Map();
@@ -115,7 +118,7 @@ router.get('/stats', async (req, res, next) => {
 router.get('/search', async (req, res, next) => {
   try {
     const { q, type, attribute } = req.query;
-    let cards = await getGroupedCollection();
+    let cards = await getGroupedCollection(req.collectionOwnerId);
     if (q) cards = cards.filter((card) => card.name.toLowerCase().includes(String(q).toLowerCase()));
     if (type) cards = cards.filter((card) => card.type === type);
     if (attribute) cards = cards.filter((card) => card.attribute === attribute);
@@ -142,7 +145,7 @@ router.post('/cards', async (req, res, next) => {
     const card = await db.get('SELECT id FROM cards WHERE id = ?', [cardId]);
     if (!card) return res.status(404).json({ error: 'Card not found' });
 
-    const edition = await db.addCardToCollection(cardId, setCode, rarity, quantity);
+    const edition = await db.addCardToCollection(req.collectionOwnerId, cardId, setCode, rarity, quantity);
     res.status(201).json({ success: true, edition });
   } catch (error) {
     next(error);
@@ -165,15 +168,15 @@ router.patch('/printings/:printingId', async (req, res, next) => {
     if (!printing) return res.status(404).json({ error: 'Printing not found' });
 
     if (quantity === 0) {
-      await db.run('DELETE FROM collection_printings WHERE printing_id = ?', [printingId]);
+      await db.run('DELETE FROM collection_printings WHERE printing_id = ? AND user_id = ?', [printingId, req.collectionOwnerId]);
     } else {
       await db.run(
-        `INSERT INTO collection_printings (printing_id, quantity, updated_at)
-         VALUES (?, ?, CURRENT_TIMESTAMP)
-         ON CONFLICT(printing_id) DO UPDATE SET
+        `INSERT INTO collection_printings (user_id, printing_id, quantity, updated_at)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(user_id, printing_id) DO UPDATE SET
            quantity = excluded.quantity,
            updated_at = CURRENT_TIMESTAMP`,
-        [printingId, quantity]
+        [req.collectionOwnerId, printingId, quantity]
       );
     }
 
@@ -182,9 +185,10 @@ router.patch('/printings/:printingId', async (req, res, next) => {
               COALESCE(col.quantity, 0) AS quantity,
               col.created_at AS collected_at, col.updated_at AS collection_updated_at
        FROM card_printings cp
-       LEFT JOIN collection_printings col ON col.printing_id = cp.id
+       LEFT JOIN collection_printings col
+         ON col.printing_id = cp.id AND col.user_id = ?
        WHERE cp.id = ?`,
-      [printingId]
+      [req.collectionOwnerId, printingId]
     );
 
     res.json({ success: true, edition });
@@ -195,7 +199,7 @@ router.patch('/printings/:printingId', async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const cards = await getGroupedCollection();
+    const cards = await getGroupedCollection(req.collectionOwnerId);
     const card = cards.find((item) => item.id === Number(req.params.id));
     if (!card) return res.status(404).json({ error: 'Card not found' });
     res.json({ success: true, card });

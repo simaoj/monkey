@@ -19,12 +19,13 @@ interface Recognition {
 interface ScannerPageProps {
   onCardScanned: (result: unknown) => void
   deckId?: number | null
+  setCode?: string | null
 }
 
 const isExtraDeckCard = (type?: string) =>
   !!type && (type.includes('Fusion') || type.includes('Synchro') || type.includes('Xyz') || type.includes('XYZ') || type.includes('Link'))
 
-export function ScannerPage({ onCardScanned, deckId }: ScannerPageProps) {
+export function ScannerPage({ onCardScanned, deckId, setCode }: ScannerPageProps) {
   const [recognition, setRecognition] = useState<Recognition | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -39,18 +40,19 @@ export function ScannerPage({ onCardScanned, deckId }: ScannerPageProps) {
   const [decks, setDecks] = useState<Deck[]>([])
   const [sets, setSets] = useState<CardSet[]>([])
   const [addToDeck, setAddToDeck] = useState<boolean>(!!deckId)
-  const [addToSet, setAddToSet] = useState<boolean>(false)
+  const [addToSet, setAddToSet] = useState<boolean>(!!setCode)
   const [selectedDeckId, setSelectedDeckId] = useState<number | null>(deckId ?? null)
-  const [selectedSetCode, setSelectedSetCode] = useState<string | null>(null)
+  const [selectedSetCode, setSelectedSetCode] = useState<string | null>(setCode ?? null)
   const [deckQuantity, setDeckQuantity] = useState(1)
+  const [setQuantityValue, setSetQuantityValue] = useState(1)
 
   const [deckSaveState, setDeckSaveState] = useState<TargetState>('idle')
   const [deckSaveError, setDeckSaveError] = useState<string | null>(null)
   const [deckSavedTotal, setDeckSavedTotal] = useState<number | null>(null)
   const [cardSetSaveState, setCardSetSaveState] = useState<TargetState>('idle')
   const [cardSetSaveError, setCardSetSaveError] = useState<string | null>(null)
+  const [cardSetSavedTotal, setCardSetSavedTotal] = useState<number | null>(null)
 
-  const lastAddedToSetRef = useRef<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const card = recognition?.resolved
@@ -93,21 +95,20 @@ export function ScannerPage({ onCardScanned, deckId }: ScannerPageProps) {
     }
   }
 
-  useEffect(() => {
-    if (!card) return
-    if (!addToSet || !selectedSetCode) return
-    const key = `${selectedSetCode}:${card.id}`
-    if (lastAddedToSetRef.current === key) return
-    lastAddedToSetRef.current = key
+  const handleSaveToSet = async () => {
+    if (!card || !selectedSetCode) return
     setCardSetSaveState('saving')
     setCardSetSaveError(null)
-    api.addCardToSet(selectedSetCode, card.id, 1)
-      .then(() => setCardSetSaveState('saved'))
-      .catch((err) => {
-        setCardSetSaveState('error')
-        setCardSetSaveError(err instanceof Error ? err.message : 'Não foi possível adicionar ao set.')
-      })
-  }, [addToSet, selectedSetCode, card])
+    try {
+      const result = await api.addCardToSet(selectedSetCode, card.id, setQuantityValue)
+      const saved = result?.cards?.find?.((c: Card & { quantity?: number }) => c.id === card.id)?.quantity ?? setQuantityValue
+      setCardSetSavedTotal(saved)
+      setCardSetSaveState('saved')
+    } catch (err) {
+      setCardSetSaveState('error')
+      setCardSetSaveError(err instanceof Error ? err.message : 'Não foi possível adicionar ao set.')
+    }
+  }
 
   const handleFileUpload = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -130,7 +131,8 @@ export function ScannerPage({ onCardScanned, deckId }: ScannerPageProps) {
     setDeckQuantity(1)
     setCardSetSaveState('idle')
     setCardSetSaveError(null)
-    lastAddedToSetRef.current = null
+    setCardSetSavedTotal(null)
+    setSetQuantityValue(1)
 
     try {
       const formData = new FormData()
@@ -340,7 +342,46 @@ export function ScannerPage({ onCardScanned, deckId }: ScannerPageProps) {
                   ariaLabel="Buscar set"
                 />
               )}
-              {card && addToSet && selectedSetCode && (
+              {addToSet && (
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="flex items-center rounded-md border border-outline-variant bg-surface-container-lowest">
+                    <button
+                      type="button"
+                      aria-label="Diminuir quantidade"
+                      onClick={() => setSetQuantityValue((q) => Math.max(1, q - 1))}
+                      className="w-10 h-10 flex items-center justify-center text-on-surface hover:bg-surface-container-low"
+                    >
+                      <span className="material-symbols-outlined">remove</span>
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      value={setQuantityValue}
+                      onChange={(e) => setSetQuantityValue(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-12 h-10 text-center bg-transparent text-on-surface tabular-nums focus:outline-none"
+                      aria-label="Quantidade para o set"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Aumentar quantidade"
+                      onClick={() => setSetQuantityValue((q) => Math.min(99, q + 1))}
+                      className="w-10 h-10 flex items-center justify-center text-on-surface hover:bg-surface-container-low"
+                    >
+                      <span className="material-symbols-outlined">add</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!card || !selectedSetCode || cardSetSaveState === 'saving'}
+                    onClick={handleSaveToSet}
+                    className="flex-1 px-gutter-md py-gutter-sm rounded-md bg-primary text-on-primary text-label-md disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {cardSetSaveState === 'saving' ? 'Salvando...' : 'Salvar no set'}
+                  </button>
+                </div>
+              )}
+              {card && addToSet && selectedSetCode && cardSetSaveState !== 'idle' && (
                 <p
                   className={`text-body-md ${
                     cardSetSaveState === 'error'
@@ -351,7 +392,7 @@ export function ScannerPage({ onCardScanned, deckId }: ScannerPageProps) {
                   }`}
                 >
                   {cardSetSaveState === 'saving' && `Adicionando ao set "${selectedSet?.name ?? selectedSetCode}"...`}
-                  {cardSetSaveState === 'saved' && `Adicionada ao set "${selectedSet?.name ?? selectedSetCode}".`}
+                  {cardSetSaveState === 'saved' && `${cardSetSavedTotal ?? setQuantityValue} cópia(s) no set "${selectedSet?.name ?? selectedSetCode}".`}
                   {cardSetSaveState === 'error' && (cardSetSaveError || 'Falha ao adicionar ao set.')}
                 </p>
               )}

@@ -20,9 +20,7 @@ export function DecksHomePage({
   onCreateDeck,
 }: DecksHomePageProps) {
   const [decks, setDecks] = useState<Deck[]>([])
-  const [filteredDecks, setFilteredDecks] = useState<Deck[]>([])
   const [searchQuery, setSearchQuery] = useState('')
-  const [filterStatus, setFilterStatus] = useState<'all' | 'complete' | 'missing'>('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -31,7 +29,6 @@ export function DecksHomePage({
       try {
         const allDecks = await api.getDecks()
         setDecks(allDecks)
-        setFilteredDecks(allDecks)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load decks')
       } finally {
@@ -42,27 +39,9 @@ export function DecksHomePage({
     loadDecks()
   }, [])
 
-  useEffect(() => {
-    let filtered = decks
-
-    if (searchQuery) {
-      filtered = filtered.filter((deck) =>
-        deck.name.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    }
-
-    if (filterStatus !== 'all') {
-      filtered = filtered.filter((deck) => {
-        const totalCards = deck.cards?.reduce((sum, c) => sum + (c.quantity || 1), 0) || 0
-        const maxCards = 70
-        if (filterStatus === 'complete') return totalCards === maxCards
-        if (filterStatus === 'missing') return totalCards < maxCards
-        return true
-      })
-    }
-
-    setFilteredDecks(filtered)
-  }, [searchQuery, filterStatus, decks])
+  const filteredDecks = searchQuery
+    ? decks.filter((deck) => deck.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    : decks
 
   return (
     <div className="flex-1 min-w-0 flex flex-col">
@@ -118,34 +97,10 @@ export function DecksHomePage({
               placeholder="Buscar decks, arquétipos ou formato..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full border-0 bg-transparent p-0 text-body-md text-on-surface placeholder:text-outline focus:ring-0"
+              className="w-full border-0 bg-transparent p-0 text-body-md text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none"
             />
           </form>
 
-          <div className="flex items-center gap-gutter-sm overflow-x-auto pb-gutter-xs" role="group" aria-label="Filtrar decks">
-            {(['all', 'complete', 'missing'] as const).map((status) => (
-              <button
-                key={status}
-                onClick={() => setFilterStatus(status)}
-                aria-pressed={filterStatus === status}
-                className={`px-gutter-md py-gutter-xs rounded-full text-label-md transition-colors duration-state-change font-body ${
-                  filterStatus === status
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:bg-surface-container-low'
-                }`}
-              >
-                {status === 'all' && `Todos (${decks.length})`}
-                {status === 'complete' && `Completos (${decks.filter(d => {
-                  const total = d.cards?.reduce((sum, c) => sum + (c.quantity || 1), 0) || 0
-                  return total === 70
-                }).length})`}
-                {status === 'missing' && `Faltam cartas (${decks.filter(d => {
-                  const total = d.cards?.reduce((sum, c) => sum + (c.quantity || 1), 0) || 0
-                  return total < 70
-                }).length})`}
-              </button>
-            ))}
-          </div>
         </div>
 
         <section className="lg:hidden grid grid-cols-2 gap-gutter-md" aria-label="Acesso rápido à coleção">
@@ -196,7 +151,7 @@ export function DecksHomePage({
         {!loading && (
           <>
             {filteredDecks.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md lg:gap-gutter-lg items-stretch">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-gutter-md">
                 {filteredDecks.map((deck) => {
                   const isExtraDeckCard = (type?: string) =>
                     !!type && (type.includes('Fusion') || type.includes('Synchro') || type.includes('Xyz') || type.includes('XYZ') || type.includes('Link'))
@@ -204,31 +159,30 @@ export function DecksHomePage({
                     (sum, c) => sum + (isExtraDeckCard(c.type) ? 0 : (c.quantity || 1)),
                     0
                   ) || 0
+                  const featuredImage = deck.featured_card_image_url || deck.cards?.[0]?.image_url
 
                   return (
                     <button
                       key={deck.id}
                       onClick={() => onNavigateToDeck(deck.id)}
-                      className="deck-card h-full rounded-md bg-surface-container-lowest border border-outline-variant p-gutter-lg flex items-center gap-gutter-md lg:gap-gutter-lg hover:border-primary transition-colors duration-state-change text-left"
+                      className="rounded-md bg-surface-container-lowest border border-outline-variant overflow-hidden hover:border-primary transition-colors duration-state-change text-left flex flex-col"
                     >
-                      <div className="w-14 h-20 lg:w-16 lg:h-24 rounded-sm shrink-0 border border-outline-variant bg-surface-container-low flex items-center justify-center overflow-hidden">
+                      <div className="relative aspect-[59/86] bg-surface-container-low">
                         <CardImage
-                          src={deck.cards?.[0]?.image_url}
-                          alt={deck.name}
+                          src={featuredImage}
+                          alt={deck.featured_card_name || deck.name}
                           className="w-full h-full object-cover"
                           iconClassName="text-3xl"
                         />
+                        <span className="absolute top-gutter-xs right-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-primary-container text-on-primary-container text-label-sm tabular-nums font-semibold">
+                          {mainDeckCount}
+                        </span>
                       </div>
-                      <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
-                        <div className="flex items-start justify-between gap-gutter-sm">
-                          <h2 className="font-headline text-title-lg text-on-surface">{deck.name}</h2>
-                          <span className="px-gutter-sm py-gutter-xs rounded-full text-label-sm shrink-0 font-body bg-secondary-container text-on-secondary-container tabular-nums">
-                            {mainDeckCount} cartas
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between pt-gutter-sm">
-                          <span className="text-label-md text-on-surface-variant font-body">{deck.description || 'Formato não definido'}</span>
-                        </div>
+                      <div className="p-gutter-sm flex flex-col gap-gutter-xs min-w-0">
+                        <h2 className="font-headline text-label-lg text-on-surface truncate">{deck.name}</h2>
+                        <p className="text-label-sm text-on-surface-variant truncate">
+                          {deck.description || 'Formato não definido'}
+                        </p>
                       </div>
                     </button>
                   )
@@ -237,7 +191,7 @@ export function DecksHomePage({
             ) : (
               <div className="text-center py-gutter-xl">
                 <p className="text-on-surface-variant font-body text-body-md">
-                  {searchQuery || filterStatus !== 'all' ? 'Nenhum deck encontrado para essa busca.' : 'Nenhum deck criado ainda.'}
+                  {searchQuery ? 'Nenhum deck encontrado para essa busca.' : 'Nenhum deck criado ainda.'}
                 </p>
               </div>
             )}

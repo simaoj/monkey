@@ -4,9 +4,10 @@ import { CardImage } from '../components/CardImage'
 
 interface CardsDetailPageProps {
   onCardClick?: (cardId: number) => void
+  onAddCards?: () => void
 }
 
-export function CardsDetailPage({ onCardClick }: CardsDetailPageProps) {
+export function CardsDetailPage({ onCardClick, onAddCards }: CardsDetailPageProps) {
   const [cards, setCards] = useState<Card[]>([])
   const [filteredCards, setFilteredCards] = useState<Card[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -15,18 +16,13 @@ export function CardsDetailPage({ onCardClick }: CardsDetailPageProps) {
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [stats, setStats] = useState<any>(null)
 
   useEffect(() => {
     const loadCollection = async () => {
       try {
-        const [collectionCards, collectionStats] = await Promise.all([
-          api.getCollection(),
-          api.getCollectionStats(),
-        ])
+        const collectionCards = await api.getCollection()
         setCards(collectionCards)
         setFilteredCards(collectionCards)
-        setStats(collectionStats)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load collection')
       } finally {
@@ -63,24 +59,25 @@ export function CardsDetailPage({ onCardClick }: CardsDetailPageProps) {
   return (
     <div className="flex-1 min-w-0 flex flex-col">
       {/* Header */}
-      <header className="bg-surface border-b border-outline-variant px-gutter-lg lg:px-gutter-xl py-gutter-lg">
+      <header className="bg-surface border-b border-outline-variant px-gutter-lg lg:px-gutter-xl py-gutter-lg flex items-center justify-between gap-gutter-md">
         <div className="min-w-0">
           <h1 className="font-headline text-headline-lg text-on-surface">Coleção de Cartas</h1>
           <p className="text-body-md text-on-surface-variant">Visualize e gerencie todas as cartas da sua coleção.</p>
         </div>
+        {onAddCards && (
+          <button
+            type="button"
+            onClick={onAddCards}
+            className="px-gutter-lg py-gutter-md rounded-md bg-primary text-on-primary text-label-lg inline-flex items-center gap-gutter-sm shrink-0"
+          >
+            <span className="material-symbols-outlined">library_add</span>
+            <span className="hidden sm:inline">Adicionar cartas</span>
+          </button>
+        )}
       </header>
 
       {/* Main Content */}
       <main className="flex-1 p-gutter-lg lg:p-gutter-xl max-w-6xl w-full flex flex-col gap-gutter-xl">
-        {/* Stats */}
-        {stats && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg">
-            <StatCard label="Total de Cartas" value={stats.total} />
-            <StatCard label="Tipos de Cartas" value={stats.byType?.length || 0} />
-            <StatCard label="Atributos" value={stats.byAttribute?.length || 0} />
-          </div>
-        )}
-
         {/* Search & Filter */}
         <div className="rounded-md bg-surface-container-lowest border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
           <h2 className="font-headline text-title-lg text-on-surface flex items-center gap-gutter-sm">
@@ -260,17 +257,6 @@ export function CardsDetailPage({ onCardClick }: CardsDetailPageProps) {
           </>
         )}
       </main>
-    </div>
-  )
-}
-
-function StatCard({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-md bg-surface-container-lowest border border-outline-variant p-gutter-lg">
-      <p className="text-label-md text-on-surface-variant font-body mb-gutter-sm">{label}</p>
-      <p className="text-display-lg-mobile lg:text-display-lg text-primary font-headline font-bold tabular-nums">
-        {value}
-      </p>
     </div>
   )
 }
