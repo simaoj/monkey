@@ -15,7 +15,7 @@ Yu-Gi-Oh! deck manager backend with YGOPRODeck integration and OCR-based card re
 
 ### Requirements
 
-- Node.js 18+
+- Node.js 20+
 - Monkey Recognizer service running on port 5001
 
 ### Installation
@@ -66,6 +66,61 @@ and restart the backend. Existing users can still sign in; the signup tab
 is hidden and the signup endpoint responds with HTTP 403.
 
 ## API Endpoints
+
+### MCP remoto para importar decks fotografados
+
+O endpoint **Streamable HTTP** `https://monkey.simao.dev/mcp` expõe
+`verify_cards` (verificação de vários nomes/códigos numa chamada) e
+`register_deck_bulk` (um deck e todas as cópias físicas no acervo). A foto
+fica no cliente que usa a skill `.opencode/skills/deck-photo-import/SKILL.md`;
+o servidor recebe somente os dados estruturados. Uma carta sem passcode
+validado não é importada. A edição `UNKNOWN` requer aprovação explícita.
+O cadastro é protegido por um token Bearer exclusivo do usuário, nunca pelo
+cookie do navegador. Sem chave, `/mcp` retorna 401.
+As chaves não expiram automaticamente: revogue imediatamente uma chave
+perdida. A skill fica disponível neste projeto; para usá-la em qualquer
+projeto OpenCode, copie a pasta `.opencode/skills/deck-photo-import` para
+`~/.config/opencode/skills/`.
+
+Crie um token no Mac mini **depois que o usuário já tiver uma conta**:
+
+```sh
+cd ~/apps/monkey/backend
+umask 077
+DB_PATH="$HOME/apps/monkey/backend/data/cards.db" \
+  ENV_FILE="$HOME/apps/monkey/.env.production" \
+  node scripts/mcp-token.js create 'seu-email@example.com' "$HOME/.monkey-mcp-token"
+```
+
+O comando imprime apenas o caminho. Transfira o arquivo por canal seguro ao
+computador que roda OpenCode; não o inclua no Git, logs ou conversa. Configure
+no ambiente local `MONKEY_MCP_TOKEN` com seu conteúdo e, na configuração V2
+do OpenCode (global ou do projeto), use:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "monkey": {
+        "type": "remote",
+        "url": "https://monkey.simao.dev/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer {env:MONKEY_MCP_TOKEN}" }
+      }
+    }
+  }
+}
+```
+
+Confirme a conexão com `opencode mcp list`. Para revogar, execute o script
+com `revoke` no lugar de `create` e o mesmo caminho de chave; retire também
+a variável de ambiente local. Para outro hostname, configure
+`MCP_PUBLIC_HOST` no backend (somente nome de host, sem `https://`).
+Ao importar, gere um UUID `importId`; uma tentativa repetida com o mesmo
+UUID e a mesma lista devolve o deck existente, sem duplicar quantidades.
+Se o conteúdo mudar, use um novo UUID após nova confirmação.
+
 
 ### Authentication
 

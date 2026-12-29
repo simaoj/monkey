@@ -331,3 +331,16 @@ ISC
 - 📖 Docs: See `QUICKSTART.md` in root
 - 🐛 Issues: GitHub Issues
 - 💬 Discussions: GitHub Discussions
+## Instalação como app (PWA)
+
+Com o frontend publicado em HTTPS, abra **Meu perfil → Instalar app**. No
+Android/Chrome, confirme o convite de instalação; se ele não aparecer, use o
+menu ⋮ do navegador. No iPhone ou iPad, abra o site no Safari e use
+**Compartilhar → Adicionar à Tela de Início**. A opção no perfil também mostra
+essas instruções.
+
+O manifesto, os ícones e o service worker são entregues com o build do Vite.
+O worker guarda **apenas** a página pública de indisponibilidade: cartas,
+sessões, imagens e respostas da API não são armazenadas para uso offline.
+Sem conexão, o acervo e o scanner não funcionam. A instalação pode ser
+testada em `localhost`, mas dispositivos remotos exigem HTTPS válido.

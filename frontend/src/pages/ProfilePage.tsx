@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react'
 import { api, User } from '../api'
+import { InstallApp } from '../components/InstallApp'
 
 interface ProfilePageProps {
   user: User
@@ -67,6 +68,7 @@ export function ProfilePage({ user, onSaved, onBack, onSignOut }: ProfilePagePro
             </button>
           </form>
         </section>
+        <InstallApp />
         <div>
           <p className="text-label-md text-on-surface-variant mb-gutter-sm">Conta: {user.email}</p>
           <button type="button" onClick={onSignOut} className="px-gutter-lg py-gutter-sm rounded-md border border-outline-variant text-label-lg">

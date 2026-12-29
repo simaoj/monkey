@@ -14,6 +14,7 @@ import authRouter from './routes/auth.js';
 import { requireAuth } from './auth.js';
 import { resolveCollectionAccess } from './collectionAccess.js';
 import sharingRouter from './routes/sharing.js';
+import { mcpRoute } from './mcp.js';
 
 dotenv.config({ path: process.env.ENV_FILE || '.env' });
 
@@ -48,6 +49,7 @@ app.use(cors({
 
 // Routes
 app.use('/health', healthRouter);
+app.all('/mcp', mcpRoute);
 app.use('/api/auth', authRouter);
 app.use('/api', requireAuth);
 app.use('/api/sharing', sharingRouter);

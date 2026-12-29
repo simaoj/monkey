@@ -4,7 +4,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dbPath = process.env.DB_PATH || './data/cards.db';
+export const databasePath = process.env.DB_PATH || './data/cards.db';
+const dbPath = databasePath;
 
 class CardDatabase {
   constructor() {
@@ -51,6 +52,25 @@ class CardDatabase {
           owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           expires_at INTEGER NOT NULL,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `),
+      this.run(`
+        CREATE TABLE IF NOT EXISTS mcp_tokens (
+          token_hash TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          label TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          revoked_at DATETIME
+        )
+      `),
+      this.run(`
+        CREATE TABLE IF NOT EXISTS mcp_deck_imports (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          import_id TEXT NOT NULL,
+          payload_hash TEXT NOT NULL,
+          deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (user_id, import_id)
         )
       `),
       this.run(`
